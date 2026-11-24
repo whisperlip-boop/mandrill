@@ -441,6 +441,7 @@ public sealed partial class App : Application
                 view.FolderTree?.Detach();
                 view.FileList.Detach();
                 view.DriveList.Detach();
+                view.TabStrip.Detach();
             }
 
             _stateWatcher?.Dispose();

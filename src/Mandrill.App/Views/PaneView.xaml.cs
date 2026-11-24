@@ -277,7 +277,7 @@ public sealed partial class PaneView : UserControl
         SetupViewToggle(LargeIconsViewButton, ViewChoices.Single(c => c.Key == "pane.view.largeIcons"));
         SetupFilter(vm);
 
-        TabRow.Attach(vm, icons);
+        TabRow.Attach(vm, icons, iconService, bitmaps, dispatcher);
         PathInput.Attach(vm, _logger);
         PathInput.ListFocusRequested += (_, _) => FocusList(); // QA S3-5: a typed This PC focuses the drive list
         void AttachList() => Files.Attach(vm, iconService, bitmaps, dispatcher, _logger);

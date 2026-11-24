@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using Windows.Win32;
 using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.UI.Shell;
@@ -53,5 +54,22 @@ public static class ExplorerSettings
         // A negative height is the em height in pixels (the usual form); a positive one is the cell height, close enough.
         string face = font.lfFaceName.ToString();
         return face.Length == 0 || font.lfHeight == 0 ? null : (face, Math.Abs(font.lfHeight));
+    }
+
+    /// <summary>
+    /// Windows' "Show accent color on title and window borders" (HKCU\Software\Microsoft\Windows\DWM, ColorPrevalence),
+    /// which the system title bar follows. Reads the user's setting only; no disk access.
+    /// </summary>
+    /// <returns>True when the setting is on; false when off or unreadable.</returns>
+    public static bool ReadAccentOnTitleBars()
+    {
+        try
+        {
+            return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM", "ColorPrevalence", 0) is int value && value != 0;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }

@@ -16,7 +16,7 @@ namespace Mandrill.App.Views;
 
 /// <summary>
 /// One pane tab (ui-spec §2a): a trapezoid (8 px slant, 6 px top radius) 22 px tall when active, 20 px otherwise, over a
-/// full-height hit shape; title with ellipsis (bold when active), hover x, two-tone keyboard focus ring. Built in code by
+/// full-height hit shape; location icon and title with ellipsis (bold when active), hover x, two-tone keyboard focus ring. Built in code by
 /// <see cref="PaneTabStrip"/>, which owns its colours, focus and actions.
 /// </summary>
 public sealed partial class PaneTabItem : ContentControl
@@ -47,6 +47,7 @@ public sealed partial class PaneTabItem : ContentControl
     private readonly Path _ringOuter = new() { IsHitTestVisible = false, StrokeThickness = 2, Visibility = Visibility.Collapsed };
     private readonly Path _ringInner = new() { IsHitTestVisible = false, StrokeThickness = 1, Visibility = Visibility.Collapsed };
     private readonly TextBlock _text = new() { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Image _icon = new() { Width = 16, Height = 16, Margin = new Thickness(0, 0, 4, 0), Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _close;
     private readonly Grid _band;
     private readonly SolidColorBrush _closeOver = new();
@@ -92,10 +93,15 @@ public sealed partial class PaneTabItem : ContentControl
         _close.Resources["ButtonForegroundPressed"] = _closeInk;
         AutomationProperties.SetAccessibilityView(_close, AccessibilityView.Raw); // mouse-only; the menu has Close tab
         AutomationProperties.SetAccessibilityView(_text, AccessibilityView.Raw);  // the tab item carries the name
+        AutomationProperties.SetAccessibilityView(_icon, AccessibilityView.Raw);  // decorative
         _close.Click += (_, _) => _strip.Close(this);
 
         // The text band is y 2…22, so its centre (y 12) does not move when the tab grows to 22 px on activation.
         _band = new Grid { Margin = new Thickness(TextLeft, InactiveTop, CloseReserve, 0), Height = BandHeight - InactiveTop, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        _band.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _band.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(_text, 1);
+        _band.Children.Add(_icon);
         _band.Children.Add(_text);
         var root = new Grid();
         root.Children.Add(_hit);
@@ -118,6 +124,7 @@ public sealed partial class PaneTabItem : ContentControl
         SizeChanged += (_, _) => Refresh();
         tab.PropertyChanged += OnTabChanged;
         Describe();
+        _strip.ApplyIcon(this);
     }
 
     /// <summary>The tab shown.</summary>
@@ -128,6 +135,9 @@ public sealed partial class PaneTabItem : ContentControl
 
     /// <summary>The title's text block (tests: font fit).</summary>
     public TextBlock TitleBlock => _text;
+
+    /// <summary>The location's Shell icon; no source while it loads or when it failed (the strip fills it).</summary>
+    public Image IconImage => _icon;
 
     /// <summary>The visible shape's top: 0 when active, 2 otherwise (tests).</summary>
     public double ShapeTop => _shapeTop;
@@ -241,6 +251,10 @@ public sealed partial class PaneTabItem : ContentControl
         if (e.PropertyName is nameof(PaneTab.Title) or nameof(PaneTab.ToolTip))
         {
             Describe();
+        }
+        else if (e.PropertyName == nameof(PaneTab.Location))
+        {
+            _strip.ApplyIcon(this);
         }
     }
 

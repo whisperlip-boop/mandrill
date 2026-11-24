@@ -8,7 +8,7 @@
     <!--  Hidden: the window shortcuts must not show their key as an automatic tooltip over the window (owner round 5 #11).  -->
     <Grid
         x:Name="Root"
-        Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+        Background="Transparent"
         KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.Resources>
             <Style x:Key="TopBarButtonStyle" TargetType="Button">
@@ -26,90 +26,146 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Menu bar (AC-1.37, ui-spec §1). Mnemonics Alt+F / Alt+V / Alt+H. -->
-        <MenuBar x:Name="MainMenu">
-            <!--
-                A menu bar item's title is an inner Button with a transparent fill, whose hover/press text keys would replace
-                the item's text colour: in the app's High contrast that is black on the black hover (owner round 6 #1). Keep
-                the item's text colour (white there; the WinUI default in Light/Dark). Not tracked by AppTheme, so the palette
-                cannot override it.
-            -->
-            <MenuBar.Resources>
-                <ResourceDictionary>
-                    <ResourceDictionary.ThemeDictionaries>
-                        <ResourceDictionary x:Key="Light">
-                            <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
-                            <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
+        <!--  Opaque below the title row: only the title row shows the window's Mica backdrop (code-behind).  -->
+        <Border
+            x:Name="PageBackground"
+            Grid.Row="1"
+            Grid.RowSpan="3"
+            Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
+
+        <!--
+            Title row: the menus, then the drag region with the icon and title at its right, then the system caption buttons
+            (content extended into the title bar; CaptionColumn reserves their width, set in code). 32 px, the caption buttons' height.
+        -->
+        <Grid x:Name="TitleRow" Height="32">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="CaptionColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <!--  Its own cell: a window too narrow for the menus clips them instead of drawing them under the caption buttons.  -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <!-- Menu bar (AC-1.37, ui-spec §1). Mnemonics Alt+F / Alt+V / Alt+H. Items 28 px tall to fit the 32 px row. -->
+                <MenuBar x:Name="MainMenu" MinHeight="0">
+                    <!--
+                        A menu bar item's title is an inner Button with a transparent fill, whose hover/press text keys would replace
+                        the item's text colour: in the app's High contrast that is black on the black hover (owner round 6 #1). Keep
+                        the item's text colour (white there; the WinUI default in Light/Dark). Not tracked by AppTheme, so the palette
+                        cannot override it.
+                    -->
+                    <MenuBar.Resources>
+                        <ResourceDictionary>
+                            <ResourceDictionary.ThemeDictionaries>
+                                <ResourceDictionary x:Key="Light">
+                                    <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                    <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
+                                </ResourceDictionary>
+                                <ResourceDictionary x:Key="Default">
+                                    <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                    <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
+                                </ResourceDictionary>
+                            </ResourceDictionary.ThemeDictionaries>
                         </ResourceDictionary>
-                        <ResourceDictionary x:Key="Default">
-                            <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
-                            <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
-                        </ResourceDictionary>
-                    </ResourceDictionary.ThemeDictionaries>
-                </ResourceDictionary>
-            </MenuBar.Resources>
-            <MenuBarItem Title="{m:Tr Key=menu.file}" AccessKey="F">
-                <MenuFlyoutItem
-                    x:Name="NewWindowItem"
-                    Command="{x:Bind ViewModel.NewWindowCommand}"
-                    KeyboardAcceleratorTextOverride="Ctrl+N"
-                    Text="{m:Tr Key=menu.file.newWindow}" />
-                <MenuFlyoutSeparator />
-                <!--  ui-spec §10: the active pane's shown list; no shortcut; disabled at This PC.  -->
-                <MenuFlyoutItem
-                    x:Name="ExportItem"
-                    Click="OnExportClick"
-                    Text="{m:Tr Key=menu.file.export}" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem
-                    x:Name="SettingsItem"
-                    Command="{x:Bind ViewModel.OpenSettingsCommand}"
-                    Text="{m:Tr Key=menu.file.settings}" />
-                <MenuFlyoutItem
-                    x:Name="LanguageItem"
-                    Command="{x:Bind ViewModel.OpenLanguageCommand}"
-                    Text="{m:Tr Key=menu.file.language}" />
-                <MenuFlyoutItem
-                    x:Name="ShortcutsItem"
-                    Command="{x:Bind ViewModel.OpenShortcutsCommand}"
-                    KeyboardAcceleratorTextOverride="F1"
-                    Text="{m:Tr Key=menu.file.shortcuts}" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem
-                    Command="{x:Bind ViewModel.ExitCommand}"
-                    KeyboardAcceleratorTextOverride="Alt+F4"
-                    Text="{m:Tr Key=menu.file.exit}" />
-            </MenuBarItem>
-            <MenuBarItem Title="{m:Tr Key=menu.view}" AccessKey="V">
-                <MenuFlyoutSubItem x:Name="LayoutMenu" Text="{m:Tr Key=menu.view.layout}" />
-                <ToggleMenuFlyoutItem IsChecked="{x:Bind ViewModel.ShowHidden, Mode=TwoWay}" Text="{m:Tr Key=menu.view.showHidden}" />
-                <MenuFlyoutItem Command="{x:Bind ViewModel.ToggleTreeCommand}" Text="{m:Tr Key=menu.view.toggleTree}">
-                    <MenuFlyoutItem.KeyboardAccelerators>
-                        <KeyboardAccelerator Key="B" Modifiers="Control" />
-                    </MenuFlyoutItem.KeyboardAccelerators>
-                </MenuFlyoutItem>
-                <!--  ui-spec §2b: the pane's own Ctrl+Shift+F does the same; disabled at This PC.  -->
-                <MenuFlyoutItem
-                    x:Name="FilterItem"
-                    Click="OnFilterClick"
-                    KeyboardAcceleratorTextOverride="Ctrl+Shift+F"
-                    Text="{m:Tr Key=menu.view.filter}" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem
-                    x:Name="AddPaneItem"
-                    KeyboardAcceleratorTextOverride="Ctrl+Shift+="
-                    Command="{x:Bind ViewModel.AddPaneCommand}"
-                    Text="{m:Tr Key=menu.view.addPane}" />
-                <MenuFlyoutItem
-                    x:Name="RemovePaneItem"
-                    KeyboardAcceleratorTextOverride="Ctrl+Shift+-"
-                    Command="{x:Bind ViewModel.RemovePaneCommand}"
-                    Text="{m:Tr Key=menu.view.removePane}" />
-            </MenuBarItem>
-            <MenuBarItem Title="{m:Tr Key=menu.help}" AccessKey="H">
-                <MenuFlyoutItem Command="{x:Bind ViewModel.AboutCommand}" Text="{m:Tr Key=menu.help.about}" />
-            </MenuBarItem>
-        </MenuBar>
+                    </MenuBar.Resources>
+                    <MenuBarItem Title="{m:Tr Key=menu.file}" AccessKey="F" Margin="4,2">
+                        <MenuFlyoutItem
+                            x:Name="NewWindowItem"
+                            Command="{x:Bind ViewModel.NewWindowCommand}"
+                            KeyboardAcceleratorTextOverride="Ctrl+N"
+                            Text="{m:Tr Key=menu.file.newWindow}" />
+                        <MenuFlyoutSeparator />
+                        <!--  ui-spec §10: the active pane's shown list; no shortcut; disabled at This PC.  -->
+                        <MenuFlyoutItem
+                            x:Name="ExportItem"
+                            Click="OnExportClick"
+                            Text="{m:Tr Key=menu.file.export}" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="SettingsItem"
+                            Command="{x:Bind ViewModel.OpenSettingsCommand}"
+                            Text="{m:Tr Key=menu.file.settings}" />
+                        <MenuFlyoutItem
+                            x:Name="LanguageItem"
+                            Command="{x:Bind ViewModel.OpenLanguageCommand}"
+                            Text="{m:Tr Key=menu.file.language}" />
+                        <MenuFlyoutItem
+                            x:Name="ShortcutsItem"
+                            Command="{x:Bind ViewModel.OpenShortcutsCommand}"
+                            KeyboardAcceleratorTextOverride="F1"
+                            Text="{m:Tr Key=menu.file.shortcuts}" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            Command="{x:Bind ViewModel.ExitCommand}"
+                            KeyboardAcceleratorTextOverride="Alt+F4"
+                            Text="{m:Tr Key=menu.file.exit}" />
+                    </MenuBarItem>
+                    <MenuBarItem Title="{m:Tr Key=menu.view}" AccessKey="V" Margin="4,2">
+                        <MenuFlyoutSubItem x:Name="LayoutMenu" Text="{m:Tr Key=menu.view.layout}" />
+                        <ToggleMenuFlyoutItem IsChecked="{x:Bind ViewModel.ShowHidden, Mode=TwoWay}" Text="{m:Tr Key=menu.view.showHidden}" />
+                        <MenuFlyoutItem Command="{x:Bind ViewModel.ToggleTreeCommand}" Text="{m:Tr Key=menu.view.toggleTree}">
+                            <MenuFlyoutItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="B" Modifiers="Control" />
+                            </MenuFlyoutItem.KeyboardAccelerators>
+                        </MenuFlyoutItem>
+                        <!--  ui-spec §2b: the pane's own Ctrl+Shift+F does the same; disabled at This PC.  -->
+                        <MenuFlyoutItem
+                            x:Name="FilterItem"
+                            Click="OnFilterClick"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+F"
+                            Text="{m:Tr Key=menu.view.filter}" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="AddPaneItem"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+="
+                            Command="{x:Bind ViewModel.AddPaneCommand}"
+                            Text="{m:Tr Key=menu.view.addPane}" />
+                        <MenuFlyoutItem
+                            x:Name="RemovePaneItem"
+                            KeyboardAcceleratorTextOverride="Ctrl+Shift+-"
+                            Command="{x:Bind ViewModel.RemovePaneCommand}"
+                            Text="{m:Tr Key=menu.view.removePane}" />
+                    </MenuBarItem>
+                    <MenuBarItem Title="{m:Tr Key=menu.help}" AccessKey="H" Margin="4,2">
+                        <MenuFlyoutItem Command="{x:Bind ViewModel.AboutCommand}" Text="{m:Tr Key=menu.help.about}" />
+                    </MenuBarItem>
+                </MenuBar>
+                <!--  Drag region (Window.SetTitleBar): the title trims, then clips, before it reaches the menus.  -->
+                <Grid x:Name="DragRegion" Grid.Column="1">
+                    <Grid
+                        Margin="8,0"
+                        HorizontalAlignment="Right"
+                        ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Image
+                            x:Name="TitleIcon"
+                            AutomationProperties.AccessibilityView="Raw"
+                            Width="16"
+                            Height="16"
+                            VerticalAlignment="Center" />
+                        <TextBlock
+                            x:Name="TitleText"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Text="{m:Tr Key=app.title}"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="NoWrap">
+                            <!--  The system title bar's text colour, in a style so the accent ink can be cleared back to it.  -->
+                            <TextBlock.Style>
+                                <Style BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{ThemeResource WindowCaptionForeground}" />
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
 
         <!--  Favorites bar (ui-spec §1, 32 px): favorites on the left (WP-1.12), pane count and layout picker on the right.  -->
         <Grid

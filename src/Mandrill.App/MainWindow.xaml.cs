@@ -18,12 +18,16 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.UI.ViewManagement;
+using Color = Windows.UI.Color;
 using VirtualKey = Windows.System.VirtualKey;
 using VirtualKeyModifiers = Windows.System.VirtualKeyModifiers;
 
 namespace Mandrill.App;
 
-/// <summary>Main window: menu bar, favorites bar (pane count and layout picker), pane layout, status bar.</summary>
+/// <summary>Main window: title row (menu bar, drag region, caption buttons), favorites bar (pane count and layout picker), pane layout, status bar.</summary>
 public sealed partial class MainWindow : Window
 {
     private const string LayoutGroup = "layout";
@@ -36,11 +40,13 @@ public sealed partial class MainWindow : Window
     private readonly List<RadioMenuFlyoutItem> _layoutItems = [];
     private readonly DispatcherQueueTimer _transientTimer;
     private readonly ILogger _logger;
+    private readonly UISettings _uiSettings = new();
     private LayoutManager? _layout;
     private FavoritesBar? _favoritesBar;
     private FavoritesViewModel? _favorites;
     private PaneViewModel? _statusPane;
     private bool _countPending;
+    private bool _windowActive = true;
 
     /// <summary>Creates the window for <paramref name="viewModel"/>.</summary>
     /// <param name="viewModel">Window-level view model.</param>
@@ -60,6 +66,24 @@ public sealed partial class MainWindow : Window
 
         Title = Localizer.Current["app.title"];
         AppWindow.SetIcon(paths.AppIcon);
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(DragRegion);
+        // With the extended title bar WinUI gives the first menu item focus at startup on its own (nothing focused yet, no user
+        // action; 1.0.4 never did): a focus ring on File, and the pane list loses its startup focus. Keep the focus where it is.
+        MainMenu.GettingFocus += (_, e) =>
+        {
+            if (e.OldFocusedElement is null && e.FocusState == FocusState.Programmatic)
+            {
+                e.TryCancel();
+            }
+        };
+        SystemBackdrop = new MicaBackdrop(); // the old system title bar's material: tinted while active, solid while inactive
+        TitleIcon.Source = new BitmapImage(new Uri(paths.AppIcon)) { DecodePixelWidth = 32 };
+        Root.Loaded += (_, _) =>
+        {
+            FitCaptionColumn();
+            Root.XamlRoot.Changed += (_, _) => FitCaptionColumn(); // DPI change
+        };
         SettingsItem.Icon = _icons.CreateElement(IconId.Settings);
         LanguageItem.Icon = _icons.CreateElement(IconId.Language);
         ShortcutsItem.Icon = _icons.CreateElement(IconId.Shortcuts);
@@ -72,11 +96,14 @@ public sealed partial class MainWindow : Window
         AddWindowShortcuts();
         WatchStatusCells();
 
+        Root.ActualThemeChanged += (_, _) => ApplyTitleRow(); // a theme or palette change while inactive (AppTheme.Apply flips the theme)
         _transientTimer = DispatcherQueue.CreateTimer();
         _transientTimer.IsRepeating = false;
         _transientTimer.Tick += (_, _) => ShowPaneStatus();
         Activated += (_, e) =>
         {
+            _windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            ApplyTitleRow();
             if (e.WindowActivationState == WindowActivationState.Deactivated)
             {
                 foreach (PaneView view in PaneArea.CreatedViews)
@@ -123,6 +150,14 @@ public sealed partial class MainWindow : Window
 
         return shown;
     }
+
+    /// <summary>
+    /// Whether text on a title bar of <paramref name="background"/> is white rather than black (perceived brightness below
+    /// half; the accent-coloured title bar).
+    /// </summary>
+    /// <param name="background">The title bar colour.</param>
+    /// <returns>True for white text.</returns>
+    public static bool NeedsLightInk(Color background) => (0.299 * background.R) + (0.587 * background.G) + (0.114 * background.B) < 128;
 
     /// <summary>Shows a short message in the status bar (never a modal; ui-spec §7).</summary>
     /// <param name="text">Localized text.</param>
@@ -201,6 +236,41 @@ public sealed partial class MainWindow : Window
         _favorites = null;
         _favoritesBar = null;
     }
+
+    // As the old system title bar (measured at 1.0.4): text at 40 % while inactive, the alpha of WinUI's
+    // WindowCaptionForegroundDisabled; the accent colour while active when Windows shows it on title bars (Mica ignores it).
+    // High contrast: no dimming (ui-spec §2, as PaneView.ApplyActive) and the page background instead of Mica, as 1.0.4's menu row.
+    private void ApplyTitleRow()
+    {
+        bool highContrast = AppTheme.IsHighContrast();
+        TitleText.Opacity = MainMenu.Opacity = _windowActive || highContrast ? 1 : 0.4;
+        Color? accent = _windowActive && ExplorerSettings.ReadAccentOnTitleBars() ? _uiSettings.GetColorValue(UIColorType.Accent) : null;
+        Color? ink = accent is { } a ? (NeedsLightInk(a) ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black) : null;
+        TitleRow.Background = accent is { } fill ? new SolidColorBrush(fill) : highContrast ? PageBackground.Background : null;
+        AppWindow.TitleBar.ButtonForegroundColor = ink;
+        Brush? brush = ink is { } color ? new SolidColorBrush(color) : null;
+        SetInk(TitleText, TextBlock.ForegroundProperty, brush);
+        foreach (MenuBarItem item in MainMenu.Items)
+        {
+            SetInk(item, Control.ForegroundProperty, brush);
+        }
+
+        // Null clears the local value, back to the theme's brush (which follows a theme change).
+        static void SetInk(DependencyObject target, DependencyProperty property, Brush? brush)
+        {
+            if (brush is null)
+            {
+                target.ClearValue(property);
+            }
+            else
+            {
+                target.SetValue(property, brush);
+            }
+        }
+    }
+
+    // The system caption buttons draw over the title row's right end: reserve their width (physical pixels → DIPs).
+    private void FitCaptionColumn() => CaptionColumn.Width = new GridLength(AppWindow.TitleBar.RightInset / Root.XamlRoot.RasterizationScale);
 
     // Shown until the active pane's status or folder changes (UpdatePaneText → ShowPaneStatus clears it).
     private void OnFavoriteStatus(FavoriteStatus status)

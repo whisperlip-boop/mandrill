@@ -2,7 +2,10 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Mandrill.App.Icons;
 using Mandrill.App.Platform;
+using Mandrill.Core.IO;
 using Mandrill.Core.Localization;
+using Mandrill.Core.Shell;
+using Mandrill.Presentation.Common;
 using Mandrill.Presentation.Panes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -50,7 +53,11 @@ public sealed partial class PaneTabStrip : UserControl
     private PaneViewModel? _vm;
     private PaneTabItem? _roving;
     private PaneTabItem? _active;
+    private readonly Dictionary<PaneTabItem, (IconKey Key, IconKey? Placeholder)> _iconKeys = [];
     private IconProvider? _icons;
+    private IIconService? _iconService;
+    private Action<IReadOnlyList<IconKey>>? _iconsReadyHandler;
+    private IconBitmapCache? _bitmaps;
     private TabStripLayout _layout = TabStripLayout.Compute(0, 1);
     private Press? _press;
     private double _offset;
@@ -150,13 +157,16 @@ public sealed partial class PaneTabStrip : UserControl
     internal int Count => _items.Count;
 
     /// <summary>
-    /// Binds the strip to its pane for the pane's lifetime: it never unsubscribes, which holds while each pane has exactly one
-    /// view (App builds one per pane and keeps it). A view rebuilt for a live pane would need a Detach.
+    /// Binds the strip to its pane for the pane's lifetime: it never unsubscribes from the pane, which holds while each pane has
+    /// exactly one view (App builds one per pane and keeps it); <see cref="Detach"/> releases only the icon service.
     /// </summary>
     /// <param name="vm">The pane.</param>
     /// <param name="icons">Icon provider for "+" and the x.</param>
+    /// <param name="iconService">Shell icons of the tabs' locations.</param>
+    /// <param name="bitmaps">UI-thread icon bitmaps.</param>
+    /// <param name="dispatcher">UI dispatcher (IconsReady arrives off the UI thread).</param>
     /// <exception cref="InvalidOperationException">Already attached.</exception>
-    public void Attach(PaneViewModel vm, IconProvider icons)
+    public void Attach(PaneViewModel vm, IconProvider icons, IIconService iconService, IconBitmapCache bitmaps, IUiDispatcher dispatcher)
     {
         if (_vm is not null)
         {
@@ -165,6 +175,11 @@ public sealed partial class PaneTabStrip : UserControl
 
         _vm = vm ?? throw new ArgumentNullException(nameof(vm));
         _icons = icons ?? throw new ArgumentNullException(nameof(icons));
+        _iconService = iconService ?? throw new ArgumentNullException(nameof(iconService));
+        _bitmaps = bitmaps ?? throw new ArgumentNullException(nameof(bitmaps));
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        _iconsReadyHandler = keys => dispatcher.Post(() => OnIconsReady(keys), UiPriority.Low);
+        iconService.IconsReady += _iconsReadyHandler;
         _plus.Content = icons.CreateElement(IconId.Add, size: 12);
         _left.Content = icons.CreateElement(IconId.TabLeft, size: 10);
         _right.Content = icons.CreateElement(IconId.TabRight, size: 10);
@@ -299,7 +314,50 @@ public sealed partial class PaneTabStrip : UserControl
     /// <returns>Whether the tab got the focus.</returns>
     public bool HoldFocus() => ActiveItem is { } item && FocusTab(item, FocusState.Programmatic);
 
+    /// <summary>Stops following the icon service (window closed, before the services are disposed).</summary>
+    public void Detach()
+    {
+        if (_iconService is not null && _iconsReadyHandler is not null)
+        {
+            _iconService.IconsReady -= _iconsReadyHandler;
+            _iconsReadyHandler = null;
+        }
+
+        _iconKeys.Clear();
+    }
+
     internal int IndexOf(PaneTabItem item) => _items.IndexOf(item);
+
+    /// <summary>
+    /// Shows the Shell icon of <paramref name="item"/>'s current location (FolderTreeView.ApplyIcon's rules, own icon per
+    /// path: Desktop, Downloads, drives), or the generic folder or drive icon while it loads; none when that is missing too.
+    /// The key is recomputed from the current location, so an icon arriving for a location the tab already left is never shown.
+    /// </summary>
+    /// <param name="item">A tab of this strip.</param>
+    internal void ApplyIcon(PaneTabItem item)
+    {
+        if (_iconService is null || _bitmaps is null)
+        {
+            return;
+        }
+
+        IconKey key = _iconService.KeyForFolder(item.Tab.Location, perItem: true, IconSize.Small);
+        IconKey shown = key;
+        IconKey? placeholder = null;
+        bool resolved = _iconService.TryGet(key, out IconImage? image);
+        if ((!resolved || image is null) && key.UniquePath is not null)
+        {
+            placeholder = PathUtil.IsDriveRoot(key.UniquePath) ? new IconKey(IconKey.OtherDriveExtId, null, key.Size) : key.Generic;
+            if (_iconService.TryGet(placeholder.Value, out IconImage? placeholderImage) && placeholderImage is not null)
+            {
+                image = placeholderImage;
+                shown = placeholder.Value;
+            }
+        }
+
+        _iconKeys[item] = (key, placeholder);
+        item.IconImage.Source = image is not null ? _bitmaps.Get(shown, image) : null;
+    }
 
     /// <summary>Activates a tab (UIA Select, Enter/Space): keeps the focus where it is.</summary>
     internal void Activate(PaneTabItem item) => _ = _vm?.ActivateTabAsync(item.Tab);
@@ -443,6 +501,17 @@ public sealed partial class PaneTabStrip : UserControl
         }
     }
 
+    private void OnIconsReady(IReadOnlyList<IconKey> keys)
+    {
+        foreach (var (item, waits) in _iconKeys.ToArray()) // ≤ 10 tabs
+        {
+            if (keys.Contains(waits.Key) || (waits.Placeholder is { } p && keys.Contains(p)))
+            {
+                ApplyIcon(item);
+            }
+        }
+    }
+
     // Mirrors Tabs: existing items are kept (focus and peers survive), new ones built, removed ones dropped.
     private void Sync()
     {
@@ -458,6 +527,7 @@ public sealed partial class PaneTabStrip : UserControl
         foreach (PaneTabItem gone in _items.Where(i => !keep.Contains(i.Tab)).ToList())
         {
             gone.Detach();
+            _iconKeys.Remove(gone);
             _byTab.Remove(gone.Tab);
             _track.Children.Remove(gone);
         }
