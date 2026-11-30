@@ -349,6 +349,9 @@ public sealed class PaneContextMenus : IDisposable
             case ContextMenuOutcome.NewFolder:
                 view.RequestNewFolder(); // Ctrl+Shift+N's path: unique name, selected, inline editor; failures in the status bar
                 break;
+            case ContextMenuOutcome.Invoked when result.Created is { } created:
+                vm.SelectAndRename(created); // the New submenu's item (Explorer): selected, inline editor as after New folder
+                break;
             case ContextMenuOutcome.Fallback:
                 _logger.LogInformation("Fallback context menu ({Reason}) in {Folder}", result.Reason, request.Target.Folder);
                 BuildFallback(view, request.Target).ShowAt(request.Anchor, new FlyoutShowOptions { Position = request.AnchorPoint });

@@ -56,6 +56,9 @@ public enum NavigationOutcome
 
     /// <summary>A newer navigation replaced this one before it finished (E-1.10).</summary>
     Superseded,
+
+    /// <summary>Typed text named a file: it was handed to the shell like a double-click; the pane stays (Explorer).</summary>
+    Opened,
 }
 
 /// <summary>Result of a navigation.</summary>

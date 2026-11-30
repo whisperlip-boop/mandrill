@@ -375,7 +375,8 @@ public sealed partial class PathBox : UserControl
                             return;
                         }
 
-                        if (DisplayedText.Length == 0)
+                        // A typed file was opened: PathText did not change, so nothing else puts the folder's path back.
+                        if (DisplayedText.Length == 0 || result?.Outcome == NavigationOutcome.Opened)
                         {
                             ShowText(vm.PathError ? text : vm.PathText); // also when ComboBox.Text is unchanged (empty editor)
                         }

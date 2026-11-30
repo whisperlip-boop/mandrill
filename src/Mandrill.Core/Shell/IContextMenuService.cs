@@ -131,7 +131,11 @@ public enum FallbackReason
 /// <param name="Reason">Why the fallback menu is needed.</param>
 /// <param name="HResult">The failing HRESULT for <see cref="ContextMenuOutcome.Failed"/> and build failures.</param>
 /// <param name="Command">Index into <see cref="ContextMenuRequest.Commands"/> for <see cref="ContextMenuOutcome.Command"/>, else -1.</param>
-public sealed record ContextMenuResult(ContextMenuOutcome Outcome, string? Verb = null, FallbackReason Reason = FallbackReason.None, int HResult = 0, int Command = -1)
+/// <param name="Created">
+/// For <see cref="ContextMenuOutcome.Invoked"/> on a background with <see cref="ContextMenuRequest.CanRename"/>: the full path
+/// of the item the shell's New submenu created (Explorer starts its inline editor on it); else null.
+/// </param>
+public sealed record ContextMenuResult(ContextMenuOutcome Outcome, string? Verb = null, FallbackReason Reason = FallbackReason.None, int HResult = 0, int Command = -1, string? Created = null)
 {
     /// <summary>The menu closed without a choice.</summary>
     public static ContextMenuResult Dismissed { get; } = new(ContextMenuOutcome.Dismissed);

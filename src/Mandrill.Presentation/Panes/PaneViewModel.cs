@@ -288,6 +288,12 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
             return;
         }
 
+        await OpenFileAsync(path, ct).ConfigureAwait(false);
+    }
+
+    // A file goes to the shell (double-click, typed file path); failures become the pane's status.
+    private async Task OpenFileAsync(string path, CancellationToken ct)
+    {
         OpenResult result;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
         try
@@ -395,20 +401,33 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
             }
 
             _logger.LogInformation("Created {Path}", created);
-            if (CurrentPath is { } now && PathUtil.PathEquals(now, dir))
-            {
-                string leaf = PathUtil.LeafName(created);
-                if (FilterMatcher is { } filter && !filter.IsMatch(leaf))
-                {
-                    // The new item must be visible to be renamed (QA M3, lead): the filter is cleared as by Esc ("Show when
-                    // needed" hides the row, "Always show" keeps it empty); the update below lists the folder without it.
-                    SetFilterSilently(string.Empty, open: false);
-                }
-
-                _pendingSelect = (leaf, true);
-                StartUpdate(ScanKind.Partial, [leaf]);
-            }
+            SelectAndRename(created);
         });
+    }
+
+    /// <summary>
+    /// Selects a new item of the shown folder and starts its inline editor once it is listed (AC-1.20: New folder, and the
+    /// shell's New submenu). Nothing happens when the pane shows another folder by now. UI thread.
+    /// </summary>
+    /// <param name="path">The new item's full path.</param>
+    public void SelectAndRename(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (_disposed || CurrentPath is not { } now || PathUtil.Parent(path) is not { } dir || !PathUtil.PathEquals(now, dir))
+        {
+            return;
+        }
+
+        string leaf = PathUtil.LeafName(path);
+        if (FilterMatcher is { } filter && !filter.IsMatch(leaf))
+        {
+            // The new item must be visible to be renamed (QA M3, lead): the filter is cleared as by Esc ("Show when
+            // needed" hides the row, "Always show" keeps it empty); the update below lists the folder without it.
+            SetFilterSilently(string.Empty, open: false);
+        }
+
+        _pendingSelect = (leaf, true);
+        StartUpdate(ScanKind.Partial, [leaf]);
     }
 
     /// <summary>
@@ -940,6 +959,16 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
                 {
                     AccessPromptRequested?.Invoke(denied);
                 }
+            }
+            else if (request.Origin == NavOrigin.Typed && error.Kind == FsErrorKind.NotADirectory)
+            {
+                // Explorer: a typed file path opens the file; folder, history and path box stay as they were.
+                PathError = false;
+                Status = null; // an earlier typed path's error; a failed open sets its own
+
+                request.Completion.TrySetResult(new NavigationResult(NavigationOutcome.Opened, request.Path));
+                ReconcileIfKept();
+                _ = OpenFileAsync(request.Path, CancellationToken.None);
             }
             else if (request.Origin == NavOrigin.Typed || request.KeepOnFailure)
             {

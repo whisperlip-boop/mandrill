@@ -188,3 +188,5 @@ GetDpiForWindow
 // Shell info tip of a single selection in the status bars (owner WP3, Explorer parity)
 IQueryInfo
 BHID_SFUIObject
+// Tests: open the background menu's New submenu as the menu does, to run one of its items
+GetSubMenu

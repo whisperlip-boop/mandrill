@@ -412,6 +412,52 @@ public sealed class ContextMenuService : IContextMenuService, IDisposable
             ct);
     }
 
+    /// <summary>Opens a folder background's New submenu as the menu does and runs its item with <paramref name="verb"/> (tests).</summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="verb">The New item's canonical verb, its extension (e.g. ".txt").</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The result a chosen item gives the UI.</returns>
+    internal Task<ContextMenuResult> InvokeNewItemAsync(string folder, string verb, CancellationToken ct)
+    {
+        long id = Interlocked.Increment(ref _nextId);
+        var request = new ContextMenuRequest(new ContextMenuTarget(folder, []), 0, 0, 0, Extended: false);
+        return _sta.InvokeAsync(
+            () =>
+            {
+                Marshal.ThrowExceptionForHR(Build(id, request.Target, 0, extended: false, forMenu: true));
+                var session = t_sessions![id];
+                try
+                {
+                    for (int i = 0; i < PInvoke.GetMenuItemCount(session.Menu); i++)
+                    {
+                        HMENU sub = PInvoke.GetSubMenu(session.Menu, i);
+                        if (sub.IsNull)
+                        {
+                            continue;
+                        }
+
+                        (session.Handler as IContextMenu2)?.HandleMenuMsg(PInvoke.WM_INITMENUPOPUP, (WPARAM)(nuint)(nint)sub, (LPARAM)i);
+                        for (int j = 0; j < PInvoke.GetMenuItemCount(sub); j++)
+                        {
+                            uint command = PInvoke.GetMenuItemID(sub, j);
+                            if (command is >= FirstCommand and <= LastCommand && verb.Equals(VerbOf(session.Handler, command - FirstCommand), StringComparison.OrdinalIgnoreCase))
+                            {
+                                return InvokeChosen(id, new TrackResult(command, verb, null), request);
+                            }
+                        }
+                    }
+
+                    throw new InvalidOperationException($"No New item {verb}");
+                }
+                finally
+                {
+                    Release(TakeSession(id)); // a no-op once InvokeChosen took it; else a throwing extension's menu
+                }
+            },
+            _hangLimit,
+            ct);
+    }
+
     private static LRESULT OwnerProc(HWND hwnd, uint msg, WPARAM wParam, LPARAM lParam)
     {
         // S4: a throw out of a WndProc kills the process; shell extensions return E_NOTIMPL/E_FAIL here routinely.
@@ -970,15 +1016,45 @@ public sealed class ContextMenuService : IContextMenuService, IDisposable
 
         try
         {
+            // The New submenu's items (verb = the extension, e.g. ".txt") create their file before InvokeCommand returns
+            // (checked on Windows 10.0.26300), but name it only to Explorer's own view: the one new name is the created item.
+            // shortcut: two full listings, and "the one new name" can be a file another process created meanwhile when the
+            // shell's own is late; upgrade (e.g. watch the folder for the item) if large or network folders show a delay.
+            string folder = request.Target.Folder;
+            var before = request.Target.IsBackground && request.CanRename && verb?.StartsWith('.') == true ? EntryNames(folder) : null;
             var point = new System.Drawing.Point(request.ClientX, request.ClientY);
             PInvoke.ClientToScreen((HWND)request.Owner, ref point);
-            Invoke(session, verb, command - FirstCommand, request.Owner, point, tracked.Shift, request.Target.Folder);
-            _logger.LogInformation("Context menu verb {Verb} in {Folder}", verb ?? $"#{command}", request.Target.Folder);
-            return new ContextMenuResult(ContextMenuOutcome.Invoked, verb);
+            Invoke(session, verb, command - FirstCommand, request.Owner, point, tracked.Shift, folder);
+            _logger.LogInformation("Context menu verb {Verb} in {Folder}", verb ?? $"#{command}", folder);
+            string? created = null;
+            if (before is not null && EntryNames(folder) is { } after)
+            {
+                after.ExceptWith(before);
+                created = after.Count == 1 ? PathUtil.Combine(folder, after.First()) : null;
+            }
+
+            return new ContextMenuResult(ContextMenuOutcome.Invoked, verb, Created: created);
         }
         finally
         {
             Release(session);
+        }
+    }
+
+    // Every name in the folder, hidden and system ones too; null when it cannot be listed (no rename then).
+    private HashSet<string>? EntryNames(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(PathUtil.ToIo(folder), "*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true })
+                .Select(p => Path.GetFileName(p))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            // Every failure: the rename is a convenience and must never change the verb's outcome.
+            _logger.LogWarning(ex, "Listing {Folder} around a New item failed", folder);
+            return null;
         }
     }
 
