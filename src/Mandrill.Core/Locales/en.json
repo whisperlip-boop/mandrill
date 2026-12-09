@@ -76,6 +76,8 @@
   "rename.extension.message": "If you change a file name extension, the file might become unusable.\n\nAre you sure you want to change it?",
   "rename.extension.yes": "Yes",
   "rename.extension.no": "No",
+  "rename.collision.file": "Do you want to rename \"{name}\" to \"{newName}\"?\n\nThere is already a file with the same name in this location.",
+  "rename.collision.folder": "Do you want to rename \"{name}\" to \"{newName}\"?\n\nThere is already a folder with the same name in this location.",
   "context.newFile": "New text document",
   "pane.newTextDocument": "New Text Document.txt",
   "pane.error.createFile": "Could not create a file in {path}.",

@@ -76,6 +76,8 @@
   "rename.extension.message": "如果改变文件扩展名，可能会导致文件不可用。\n\n确实要更改吗？",
   "rename.extension.yes": "是",
   "rename.extension.no": "否",
+  "rename.collision.file": "是否要将“{name}”重命名为“{newName}”？\n\n此位置已经包含同名文件。",
+  "rename.collision.folder": "是否要将“{name}”重命名为“{newName}”？\n\n此位置已经包含同名文件夹。",
   "context.newFile": "新建文本文档",
   "pane.newTextDocument": "新建 文本文档.txt",
   "pane.error.createFile": "无法在 {path} 中创建文件。",

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Mandrill.Core.IO;
@@ -273,6 +274,36 @@ public static class PathUtil
         ArgumentNullException.ThrowIfNull(name);
         string cleaned = name.Trim().TrimEnd('.', ' ');
         return IsValidSegment(cleaned) ? cleaned : null;
+    }
+
+    /// <summary>
+    /// The name Explorer offers for a taken <paramref name="name"/>: the first "name (n)" from n = 2 that is not
+    /// <paramref name="taken"/>, the number before the extension for a file ("stem (n).ext") and at the end for a folder.
+    /// </summary>
+    /// <param name="name">The taken name (one segment).</param>
+    /// <param name="isDirectory">True for a folder.</param>
+    /// <param name="taken">True when a candidate name exists in the folder.</param>
+    /// <returns>The free name, or null when every number up to <see cref="DirectFileOperations.MaxSuffix"/> is taken.</returns>
+    public static string? NumberedName(string name, bool isDirectory, Func<string, bool> taken)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(taken);
+        string stem = isDirectory ? name : Path.GetFileNameWithoutExtension(name);
+        string extension = isDirectory ? string.Empty : Path.GetExtension(name);
+        if (stem.Length == 0)
+        {
+            (stem, extension) = (name, string.Empty); // ".gitignore (2)": " (2).gitignore" would lose its space on rename
+        }
+        for (int n = 2; n <= DirectFileOperations.MaxSuffix; n++)
+        {
+            string candidate = string.Create(CultureInfo.InvariantCulture, $"{stem} ({n}){extension}");
+            if (!taken(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     private static bool IsReservedDeviceName(string name)

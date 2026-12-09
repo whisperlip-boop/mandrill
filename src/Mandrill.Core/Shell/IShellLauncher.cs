@@ -11,6 +11,18 @@ public interface IShellLauncher
     /// <returns>Launched, a folder to navigate to, or the failure.</returns>
     Task<OpenResult> OpenAsync(string path, CancellationToken ct);
 
+    /// <summary>
+    /// Runs typed text as a command, as Explorer's address bar does ("cmd", "notepad a.txt", "\"C:\x y\z.exe\" -a"): the first
+    /// (optionally quoted) word is the program, the rest its arguments. The program must be a full path or a bare name found
+    /// in the system folders, PATH or App Paths, never in <paramref name="directory"/> (a planted file must not run); anything
+    /// else fails as <see cref="FsErrorKind.InvalidPath"/>. The program, launches and failures are logged, arguments are not.
+    /// </summary>
+    /// <param name="command">Typed command line.</param>
+    /// <param name="directory">Working folder (the pane's folder), or null for none.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Launched (also when the user declines a UAC prompt), or the failure.</returns>
+    Task<OpenResult> RunCommandAsync(string command, string? directory, CancellationToken ct);
+
     /// <summary>Opens an absolute https URL in the default browser (ADR-0016). Failures are logged.</summary>
     /// <param name="url">Absolute https URL.</param>
     /// <param name="ct">Cancellation token.</param>

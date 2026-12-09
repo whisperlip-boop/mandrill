@@ -80,7 +80,7 @@ public sealed class ShellFileOperations : IFileOperations
             return FsResult<string>.Success(path);
         }
 
-        // AC-3.11: a taken name keeps the inline editor open with a message (the shell would offer "name (2)" instead).
+        // A taken name fails here; the pane then offers FreeNameAsync's "name (2)" in its own dialog (Explorer's wording).
         if (!PathUtil.PathEquals(target, path) && await Task.Run(() => Exists(target), ct).ConfigureAwait(false))
         {
             return Fail("Rename", new FsError(FsErrorKind.AlreadyExists, target, ErrorAlreadyExists));
@@ -108,6 +108,14 @@ public sealed class ShellFileOperations : IFileOperations
             FileOperationOutcome.Aborted => FsResult<string>.Failure(new FsError(FsErrorKind.Other, path, 1223)),
             _ => FsResult<string>.Failure(ErrorOf(result.Operation, path)),
         };
+    }
+
+    /// <inheritdoc/>
+    public Task<string?> FreeNameAsync(string path, string newName, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(newName);
+        return Task.Run(() => DirectFileOperations.FreeName(path, newName), ct);
     }
 
     /// <inheritdoc/>

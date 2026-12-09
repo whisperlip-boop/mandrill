@@ -26,6 +26,16 @@ public interface IFileOperations
     /// <returns>The new path, or the error.</returns>
     Task<FsResult<string>> RenameAsync(string path, string newName, CancellationToken ct);
 
+    /// <summary>
+    /// When renaming <paramref name="path"/> to <paramref name="newName"/> collides with another item, the numbered name
+    /// Explorer offers instead (<see cref="PathUtil.NumberedName"/>). A case-only change of the item's own name is no collision.
+    /// </summary>
+    /// <param name="path">Normalized path of the item.</param>
+    /// <param name="newName">New name (one segment).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The free name; null when the new name is free or invalid, or no numbered name is free.</returns>
+    Task<string?> FreeNameAsync(string path, string newName, CancellationToken ct);
+
     /// <summary>Creates an empty file "<paramref name="baseName"/>", or "name (2).ext", … if taken.</summary>
     /// <param name="parent">Normalized parent folder.</param>
     /// <param name="baseName">Localized file name with extension ("New Text Document.txt").</param>
@@ -118,6 +128,42 @@ public sealed class DirectFileOperations : IFileOperations
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(newName);
         return Task.Run(() => Rename(path, newName, ct), ct);
+    }
+
+    /// <inheritdoc/>
+    public Task<string?> FreeNameAsync(string path, string newName, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(newName);
+        return Task.Run(() => FreeName(path, newName), ct);
+    }
+
+    /// <summary>Shared by both implementations of <see cref="IFileOperations.FreeNameAsync"/>; does I/O.</summary>
+    /// <param name="path">Normalized path of the item.</param>
+    /// <param name="newName">New name.</param>
+    /// <returns>The free name, or null.</returns>
+    internal static string? FreeName(string path, string newName)
+    {
+        string? name = PathUtil.CleanName(newName);
+        string? parent = PathUtil.Parent(path);
+        if (name is null || parent is null)
+        {
+            return null;
+        }
+
+        string target = PathUtil.Combine(parent, name);
+        bool Exists(string candidate)
+        {
+            string io = PathUtil.ToIo(PathUtil.Combine(parent, candidate));
+            return File.Exists(io) || Directory.Exists(io);
+        }
+
+        if (PathUtil.PathEquals(target, path) || !Exists(name))
+        {
+            return null;
+        }
+
+        return PathUtil.NumberedName(name, Directory.Exists(PathUtil.ToIo(path)), Exists);
     }
 
     /// <inheritdoc />

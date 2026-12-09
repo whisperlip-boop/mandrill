@@ -57,7 +57,7 @@ public enum NavigationOutcome
     /// <summary>A newer navigation replaced this one before it finished (E-1.10).</summary>
     Superseded,
 
-    /// <summary>Typed text named a file: it was handed to the shell like a double-click; the pane stays (Explorer).</summary>
+    /// <summary>Typed text named a file or a command (cmd): it was handed to the shell; the pane stays (Explorer).</summary>
     Opened,
 }
 
@@ -67,6 +67,11 @@ public enum NavigationOutcome
 /// <param name="RedirectedFrom">Requested folder when an ancestor was shown instead (AC-1.31); else null.</param>
 /// <param name="Error">Failure, if any.</param>
 public sealed record NavigationResult(NavigationOutcome Outcome, string? Path = null, string? RedirectedFrom = null, FsError? Error = null);
+
+/// <summary>Result of <see cref="PaneViewModel.RenameAsync"/>.</summary>
+/// <param name="Done">The editor can close: renamed or unchanged.</param>
+/// <param name="FreeName">The name is taken: the numbered name to offer instead (Explorer's prompt); null otherwise.</param>
+public sealed record RenameResult(bool Done, string? FreeName = null);
 
 /// <summary>Selection the view applies through ListViewBase (architecture §5): e.g. the new folder, or the folder left by Up.</summary>
 /// <param name="Names">Entry names to select.</param>

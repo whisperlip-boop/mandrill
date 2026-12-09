@@ -76,6 +76,8 @@
   "rename.extension.message": "拡張子を変更すると、ファイルが使えなくなる可能性があります。\n\n変更しますか?",
   "rename.extension.yes": "はい",
   "rename.extension.no": "いいえ",
+  "rename.collision.file": "「{name}」の名前を「{newName}」に変更しますか?\n\nこの場所には同じ名前のファイルが既に存在します。",
+  "rename.collision.folder": "「{name}」の名前を「{newName}」に変更しますか?\n\nこの場所には同じ名前のフォルダーが既に存在します。",
   "context.newFile": "新しいテキスト ドキュメント",
   "pane.newTextDocument": "新しいテキスト ドキュメント.txt",
   "pane.error.createFile": "{path} にファイルを作成できませんでした。",

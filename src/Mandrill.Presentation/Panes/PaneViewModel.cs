@@ -33,6 +33,10 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
     private string? _watchedPath;
     private object? _watchToken;
     private long _lastScanTicks;
+
+    // Advanced by every navigation and typed command (not by watcher re-lists): a typed command's late result is applied
+    // only while it is still the newest.
+    private long _navigationSerial;
     private bool _dirtyWhileLoading;
     private bool _resortWhenDone;
     private (string Name, bool Rename)? _pendingSelect;
@@ -172,7 +176,8 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Navigates to typed or programmatic text. Typed text may contain %VAR% and '/'. Completes when the folder is shown
-    /// (or its nearest ancestor), when it fails, or when a newer navigation supersedes it.
+    /// (or its nearest ancestor), when it fails, or when a newer navigation supersedes it. Typed text that is no path runs
+    /// as a command in the shown folder (<see cref="NavigationOutcome.Opened"/>), as in Explorer.
     /// </summary>
     /// <param name="text">Path text.</param>
     /// <param name="origin">Why the pane navigates.</param>
@@ -188,6 +193,11 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
         if (!PathUtil.TryNormalize(text, out string path, out FsError? error, expandEnvironment: origin == NavOrigin.Typed))
         {
             FsError failure = error ?? new FsError(FsErrorKind.InvalidPath, text ?? string.Empty, 0);
+            if (origin == NavOrigin.Typed && failure.Kind == FsErrorKind.InvalidPath && !string.IsNullOrWhiteSpace(text))
+            {
+                return RunCommandAsync(text, failure); // Explorer: typed text that is no path runs as a command (cmd)
+            }
+
             if (origin == NavOrigin.Typed)
             {
                 PathError = true;
@@ -336,6 +346,43 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
         });
     }
 
+    // Typed text that is no path goes to the shell as a command in the shown folder (This PC: no working folder). When
+    // nothing runs, the path box shows the not-a-path error it showed before commands existed.
+    private async Task<NavigationResult> RunCommandAsync(string text, FsError notAPath)
+    {
+        long serial = ++_navigationSerial;
+        string? directory = CurrentPath is { } shown && !PathUtil.IsThisPc(shown) ? shown : null;
+        OpenResult result;
+        try
+        {
+            result = await _context.ShellLauncher.RunCommandAsync(text, directory, _lifetime.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            return new NavigationResult(NavigationOutcome.Failed, text, Error: notAPath);
+        }
+        catch (Exception ex)
+        {
+            // The launcher reports failures as results; anything thrown is a bug that must not kill the pane.
+            _logger.LogError(ex, "Running a typed command failed"); // the text may hold credentials: not logged
+            result = OpenResult.Failed(new FsError(FsErrorKind.Other, string.Empty, 0));
+        }
+
+        bool launched = result.Outcome == OpenOutcome.Launched;
+        RunOnUi(() =>
+        {
+            // A late answer (busy STA) must not overwrite a newer navigation's or command's path-box state (stale-result rule).
+            if (!_disposed && serial == _navigationSerial)
+            {
+                PathError = !launched;
+                Status = launched ? null : ErrorStatus(notAPath);
+            }
+        });
+        return launched
+            ? new NavigationResult(NavigationOutcome.Opened, text)
+            : new NavigationResult(NavigationOutcome.Failed, text, Error: notAPath);
+    }
+
     /// <summary>Creates "New folder" (numbered if needed) in the shown folder and asks the view to rename it (AC-1.20).</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A task that completes when the folder was created or the failure reported.</returns>
@@ -433,32 +480,33 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Renames <paramref name="entry"/> in the shown folder (inline editor, AC-1.20; AC-3.11 name rules). The name is
     /// cleaned like Explorer (surrounding spaces and trailing dots dropped); characters Windows forbids or a reserved
-    /// device name set an error status and return false, so the editor stays open. On success the folder is updated for
-    /// the old and new names and the renamed entry is selected.
+    /// device name set an error status and are not done, so the editor stays open. A name another item has sets no status:
+    /// the result carries the numbered name to offer instead (Explorer). On success the folder is updated for the old and
+    /// new names and the renamed entry is selected.
     /// </summary>
     /// <param name="entry">Entry of the shown folder.</param>
     /// <param name="newName">Typed name.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>True when renamed (or unchanged); false when the name was rejected or the rename failed.</returns>
-    public async Task<bool> RenameAsync(FileEntry entry, string newName, CancellationToken ct = default)
+    /// <returns>Done when renamed (or unchanged); otherwise the name was rejected, is taken, or the rename failed.</returns>
+    public async Task<RenameResult> RenameAsync(FileEntry entry, string newName, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(newName);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (CurrentPath is not { } dir)
         {
-            return false;
+            return new RenameResult(false);
         }
 
         if (PathUtil.CleanName(newName) is not { } name)
         {
             Status = new PaneStatus("pane.error.invalidName", true, ("name", newName.Trim()));
-            return false;
+            return new RenameResult(false);
         }
 
         if (string.Equals(name, entry.Name, StringComparison.Ordinal))
         {
-            return true;
+            return new RenameResult(true);
         }
 
         string path = PathUtil.Combine(dir, entry.Name);
@@ -470,12 +518,18 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
-            return false;
+            return new RenameResult(false);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Renaming {Path} failed", path);
             result = FsResult<string>.Failure(new FsError(FsErrorKind.Other, path, 0));
+        }
+
+        if (result.Error is { Kind: FsErrorKind.AlreadyExists } && await FreeNameAsync(path, name, linked.Token).ConfigureAwait(false) is { } free)
+        {
+            _logger.LogInformation("Renaming {Path} to {Name}: the name is taken, offering {Free}", path, name, free);
+            return new RenameResult(false, free);
         }
 
         RunOnUi(() =>
@@ -506,7 +560,25 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
                 StartUpdate(ScanKind.Partial, [entry.Name, leaf]);
             }
         });
-        return result.Succeeded;
+        return new RenameResult(result.Succeeded);
+    }
+
+    // Off the UI thread (Core); a failure only means the prompt is not offered and the "already exists" status shows.
+    private async Task<string?> FreeNameAsync(string path, string name, CancellationToken ct)
+    {
+        try
+        {
+            return await _context.FileOperations.FreeNameAsync(path, name, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Finding a free name for {Path} ({Name}) failed", path, name);
+            return null;
+        }
     }
 
     /// <summary>Changes the view mode (no rescan).</summary>
@@ -751,6 +823,7 @@ public sealed partial class PaneViewModel : ObservableObject, IDisposable
     private Task<NavigationResult> StartNavigation(string path, NavOrigin origin, bool fallback, PaneStatus? statusOnCommit = null, (string Name, bool Rename)? select = null, bool keepOnFailure = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _navigationSerial++;
         if (PathUtil.IsThisPc(path))
         {
             return Task.FromResult(ShowThisPc(origin, statusOnCommit, select?.Name));

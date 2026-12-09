@@ -170,6 +170,12 @@ public sealed partial class FileListView : UserControl
     /// </summary>
     public Func<Task<bool>>? ConfirmExtensionChange { get; set; }
 
+    /// <summary>
+    /// Asks whether a rename to a taken name should use the offered numbered name instead (Explorer's prompt); true = rename.
+    /// Arguments: the entry and the numbered name. Null shows the built-in dialog; tests set it.
+    /// </summary>
+    public Func<FileEntry, string, Task<bool>>? ConfirmNumberedRename { get; set; }
+
     /// <summary>True while the inline rename editor is open (tests).</summary>
     public bool IsRenaming => _renaming is not null;
 
@@ -1912,6 +1918,30 @@ public sealed partial class FileListView : UserControl
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
+    private async Task<bool> ShowNumberedRenameDialogAsync(FileEntry entry, string freeName)
+    {
+        if (XamlRoot is null)
+        {
+            return false;
+        }
+
+        string message = Localizer.Current.Format(
+            entry.IsDirectory ? "rename.collision.folder" : "rename.collision.file",
+            ("name", entry.Name),
+            ("newName", freeName));
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = AppTheme.Of(XamlRoot),
+            Title = Localizer.Current["rename.extension.title"],
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Localizer.Current["rename.extension.yes"],
+            CloseButtonText = Localizer.Current["rename.extension.no"],
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary; // Esc and closing = No
+    }
+
     // Enter: an invalid name or a failed rename keeps the editor open (AC-3.11). Focus loss: it closes, the status says why.
     private async Task CommitRenameAsync(bool fromFocusLoss)
     {
@@ -1939,8 +1969,17 @@ public sealed partial class FileListView : UserControl
                 return;
             }
 
-            bool ok = await _vm.RenameAsync(entry, RenameBox.Text);
-            if (ok || fromFocusLoss)
+            RenameResult result = await _vm.RenameAsync(entry, RenameBox.Text);
+            while (result.FreeName is { } free)
+            {
+                // Explorer: a taken name offers "name (2)"; No keeps the old name and ends the edit. Asked again if that
+                // name was taken meanwhile.
+                result = await (ConfirmNumberedRename ?? ShowNumberedRenameDialogAsync)(entry, free)
+                    ? await _vm.RenameAsync(entry, free)
+                    : new RenameResult(true);
+            }
+
+            if (result.Done || fromFocusLoss)
             {
                 CloseRename(focusList: !fromFocusLoss);
             }

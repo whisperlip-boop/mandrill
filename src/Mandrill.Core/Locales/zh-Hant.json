@@ -76,6 +76,8 @@
   "rename.extension.message": "如果變更副檔名，檔案可能會無法使用。\n\n確定要變更嗎？",
   "rename.extension.yes": "是",
   "rename.extension.no": "否",
+  "rename.collision.file": "是否要將「{name}」重新命名為「{newName}」？\n\n這個位置已經有相同名稱的檔案。",
+  "rename.collision.folder": "是否要將「{name}」重新命名為「{newName}」？\n\n這個位置已經有相同名稱的資料夾。",
   "context.newFile": "新增文字文件",
   "pane.newTextDocument": "新增文字文件.txt",
   "pane.error.createFile": "無法在 {path} 中建立檔案。",

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Mandrill.Core.IO;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Win32;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.Com;
@@ -70,6 +71,35 @@ public sealed class ShellLauncher : IShellLauncher
     }
 
     /// <inheritdoc/>
+    public async Task<OpenResult> RunCommandAsync(string command, string? directory, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var (file, arguments) = SplitCommand(command);
+        if (file.Length == 0)
+        {
+            return Fail(new FsError(FsErrorKind.InvalidPath, string.Empty, 123));
+        }
+
+        // Arguments are never logged (they can hold credentials: "net use ... /user:x <password>"); the program is.
+        OpenResult result;
+        try
+        {
+            result = await _sta.InvokeAsync(() => RunOnSta(file, directory, arguments), _timeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return Fail(new FsError(FsErrorKind.Other, file, ErrorTimeout));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Run {Program} failed unexpectedly", file);
+            return OpenResult.Failed(new FsError(FsErrorKind.Other, file, 0));
+        }
+
+        return result.Outcome == OpenOutcome.Failed && result.Error is not null ? Fail(result.Error) : result;
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> OpenUrlAsync(Uri url, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(url);
@@ -100,6 +130,67 @@ public sealed class ShellLauncher : IShellLauncher
         }
 
         return result.Outcome == OpenOutcome.Launched;
+    }
+
+    /// <summary>Splits a command line into the program (first word, or the quoted text) and the rest (arguments).</summary>
+    /// <param name="command">Command line.</param>
+    /// <returns>Program (empty when none) and arguments (null when none).</returns>
+    internal static (string File, string? Arguments) SplitCommand(string command)
+    {
+        string s = command.Trim();
+        int end = s.StartsWith('"') ? s.IndexOf('"', 1) : s.IndexOfAny([' ', '\t']);
+        if (end < 0)
+        {
+            return (s.Trim('"'), null);
+        }
+
+        string file = s.StartsWith('"') ? s[1..end] : s[..end];
+        string rest = s[(end + 1)..].Trim();
+        return (file, rest.Length > 0 ? rest : null);
+    }
+
+    /// <summary>
+    /// The full path of a typed program, never from the working folder: ShellExecuteEx searches lpDirectory first, so a
+    /// planted cmd.bat in the shown folder would run instead of the system one (review B1). A fully qualified path is kept;
+    /// a bare name is looked up in the system folders, PATH (absolute entries only) and App Paths; anything else is null.
+    /// </summary>
+    /// <param name="file">Program as typed.</param>
+    /// <returns>The program's full path, or null.</returns>
+    internal static string? ResolveProgram(string file)
+    {
+        if (Path.IsPathFullyQualified(file))
+        {
+            return file;
+        }
+
+        if (file.AsSpan().IndexOfAny('\\', '/', ':') >= 0)
+        {
+            return null; // relative ("sub\x.exe"), drive-relative ("C:x"), or a scheme ("https:", "shell:")
+        }
+
+        string[] extensions = Path.HasExtension(file) ? [string.Empty] : PathExtensions();
+        string[] folders =
+        [
+            Environment.SystemDirectory,
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            .. (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(Environment.ExpandEnvironmentVariables)
+                .Where(Path.IsPathFullyQualified), // drops "." and relative entries
+        ];
+        foreach (string folder in folders)
+        {
+            foreach (string extension in extensions)
+            {
+                string candidate = Path.Combine(folder, file + extension);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return AppPath(file);
     }
 
     /// <summary>Maps a ShellExecuteExW failure (GetLastError, or the SE_ERR_* value in hInstApp) to an error kind.</summary>
@@ -167,6 +258,48 @@ public sealed class ShellLauncher : IShellLauncher
     {
         _logger.LogWarning("Open failed: {Kind} (Win32 {Code}) for {Path}", error.Kind, error.Win32Code, error.Path);
         return OpenResult.Failed(error);
+    }
+
+    // STA thread: resolving and the short working folder touch the filesystem, so neither runs on the caller's thread.
+    private OpenResult RunOnSta(string file, string? directory, string? arguments)
+    {
+        if (ResolveProgram(file) is not { } program)
+        {
+            return OpenResult.Failed(new FsError(FsErrorKind.InvalidPath, file, 123));
+        }
+
+        // The shell takes no \\?\ paths; a working folder it cannot take is dropped rather than failing the launch.
+        string? shellDirectory = directory is null || directory.Length < ShellPathLimit ? directory : ShortPath(directory);
+        _logger.LogInformation("Run {Program} in {Directory}", program, shellDirectory);
+        return Execute(program, shellDirectory, file, arguments);
+    }
+
+    private static string[] PathExtensions()
+    {
+        string[] fromEnvironment = (Environment.GetEnvironmentVariable("PATHEXT") ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(e => e.Length > 1 && e[0] == '.')
+            .ToArray();
+        return fromEnvironment.Length > 0 ? fromEnvironment : [".com", ".exe", ".bat", ".cmd"];
+    }
+
+    // "...\App Paths\<name>.exe" default value (wt, msedge, ...): per user first, then per machine; only an existing full path.
+    private static string? AppPath(string file)
+    {
+        string key = Path.HasExtension(file) ? file : file + ".exe";
+        foreach (string hive in new[] { "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE" })
+        {
+            if (Registry.GetValue($@"{hive}\Software\Microsoft\Windows\CurrentVersion\App Paths\{key}", null, null) is string value)
+            {
+                string path = Environment.ExpandEnvironmentVariables(value.Trim().Trim('"'));
+                if (Path.IsPathFullyQualified(path) && File.Exists(path))
+                {
+                    return path;
+                }
+            }
+        }
+
+        return null;
     }
 
     // STA thread.
@@ -291,17 +424,19 @@ public sealed class ShellLauncher : IShellLauncher
         }
     }
 
-    // STA thread. directory: working folder, or null (a URL has none).
-    private unsafe OpenResult Execute(string shellPath, string? directory, string path)
+    // STA thread. directory: working folder, or null (a URL has none). arguments: a typed command's, else null.
+    private unsafe OpenResult Execute(string shellPath, string? directory, string path, string? arguments = null)
     {
         fixed (char* file = shellPath)
         fixed (char* dir = directory)
+        fixed (char* parameters = arguments)
         {
             var info = new SHELLEXECUTEINFOW
             {
                 cbSize = (uint)sizeof(SHELLEXECUTEINFOW),
                 fMask = PInvoke.SEE_MASK_NOASYNC | PInvoke.SEE_MASK_FLAG_NO_UI,
                 lpFile = file,
+                lpParameters = parameters,
                 lpDirectory = dir,
                 nShow = (int)SHOW_WINDOW_CMD.SW_SHOWNORMAL,
             };
