@@ -6,8 +6,9 @@ favorite, and find files by name across your local drives from Mandrill's own in
 ## Features
 
 - **Up to four panes** in eight layouts. Each pane has its own folder tree, file list, toolbar, path box with history,
-  and back/forward/up. Add or remove a pane with one click. Type a file's path in the path box to open the file.
-  The title bar shares one row with the menu bar.
+  and back/forward/up. Add or remove a pane with one click. Type a file's path in the path box to open the file, or
+  a program name such as `cmd` or `powershell` to run it in the shown folder. The title bar shares one row with the
+  menu bar.
 - **Tabs in every pane**: up to 10 per pane, each with its own folder, view, sort and colour, and the folder's Windows
   icon. Ctrl+T opens a tab, Ctrl+W or a middle-click closes one, Ctrl+Tab / Ctrl+Shift+Tab switch to the next or
   previous tab, and Ctrl+Shift+T reopens a closed tab (the last 10 per pane, in this session).
@@ -31,9 +32,9 @@ favorite, and find files by name across your local drives from Mandrill's own in
 - **Export file list**: **File → Export file list…** saves the active pane's list as CSV (Name, Full path, Date
   modified, Type, Size in bytes; UTF-8 with BOM) or as a text file (names only).
 - **Windows integration**: the native Windows context menu (with a built-in fallback; items made with its **New**
-  submenu start inline rename), copy, move, delete and rename with the standard Windows progress and conflict dialogs
-  and undo, clipboard and drag and drop with File Explorer, and the usual keyboard shortcuts (see
-  [Keyboard shortcuts](#keyboard-shortcuts)).
+  submenu start inline rename; renaming to a name that is taken offers "name (2)" as File Explorer does), copy, move,
+  delete and rename with the standard Windows progress and conflict dialogs and undo, clipboard and drag and drop
+  with File Explorer, and the usual keyboard shortcuts (see [Keyboard shortcuts](#keyboard-shortcuts)).
 - **Light, dark and high contrast**: follows the Windows theme, or pick light or dark in Settings.
 - **UI languages**: five languages, see [Supported languages](#supported-languages).
 - **Private**: no telemetry and no administrator rights. The only network access is the manual "Check for updates"
@@ -116,7 +117,7 @@ is not required. The installer needs [Inno Setup 6](https://jrsoftware.org/isinf
 dotnet build Mandrill.sln -c Release
 dotnet format Mandrill.sln --verify-no-changes
 dotnet publish src/Mandrill.App -c Release -r win-x64 --self-contained -o publish/
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.5 installer\Mandrill.iss
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.6 installer\Mandrill.iss
 ```
 
 `publish\Mandrill.exe` runs without installing. The installer is written to `dist\`. If Inno Setup is installed for
