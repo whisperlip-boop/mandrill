@@ -8,7 +8,7 @@ favorite, and find files by name across your local drives from Mandrill's own in
 - **Up to four panes** in eight layouts. Each pane has its own folder tree, file list, toolbar, path box with history,
   and back/forward/up. Add or remove a pane with one click. Type a file's path in the path box to open the file, or
   a program name such as `cmd` or `powershell` to run it in the shown folder. The title bar shares one row with the
-  menu bar.
+  menu bar. The folder tree follows the pane and scrolls to its folder after every navigation.
 - **Tabs in every pane**: up to 10 per pane, each with its own folder, view, sort and colour, and the folder's Windows
   icon. Ctrl+T opens a tab, Ctrl+W or a middle-click closes one, Ctrl+Tab / Ctrl+Shift+Tab switch to the next or
   previous tab, and Ctrl+Shift+T reopens a closed tab (the last 10 per pane, in this session).
@@ -20,7 +20,8 @@ favorite, and find files by name across your local drives from Mandrill's own in
 - **Views**: Icons (several sizes), List and Details with sortable columns. Hidden files on request.
   Rubber band selection in every view: drag from an empty area, or from a row away from an item's icon and name.
   Shift adds to the selection, Ctrl toggles, Esc cancels and restores it, and the list scrolls at its edge.
-  In Icons view, file names wrap to up to four lines.
+  In Icons view, file names wrap to up to four lines. Lists change without animation: a new item appears without the
+  list flickering, and a renamed item is updated in its row.
 - **Status bar**: the selection's count and size, in the panes and in the search window. For one selected item, the
   Windows info tip follows (the text File Explorer shows for it, including what installed shell extensions add;
   online-only cloud files are not downloaded for it). For two or more items, the drive's free disk space.
@@ -117,7 +118,7 @@ is not required. The installer needs [Inno Setup 6](https://jrsoftware.org/isinf
 dotnet build Mandrill.sln -c Release
 dotnet format Mandrill.sln --verify-no-changes
 dotnet publish src/Mandrill.App -c Release -r win-x64 --self-contained -o publish/
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.6 installer\Mandrill.iss
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.7 installer\Mandrill.iss
 ```
 
 `publish\Mandrill.exe` runs without installing. The installer is written to `dist\`. If Inno Setup is installed for
