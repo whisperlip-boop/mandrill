@@ -96,17 +96,28 @@ public sealed class PaneItemsSource : IList, INotifyCollectionChanged
         _working = working;
         try
         {
-            foreach (int i in diff.RemovedOld)
+            if (diff is { RemovedOld: [int at], Inserted: [(int newAt, FileEntry renamed)] } && at == newAt)
             {
-                FileEntry removed = working[i];
-                working.RemoveAt(i);
-                Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removed, i));
+                // One entry out and one in at the same index (a rename that keeps its place): the row is updated in place;
+                // Remove + Add would drop its container and show a blank row until the new one is filled (owner).
+                FileEntry old = working[at];
+                working[at] = renamed;
+                Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, renamed, old, at));
             }
-
-            foreach (var (i, entry) in diff.Inserted)
+            else
             {
-                working.Insert(i, entry);
-                Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, entry, i));
+                foreach (int i in diff.RemovedOld)
+                {
+                    FileEntry removed = working[i];
+                    working.RemoveAt(i);
+                    Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removed, i));
+                }
+
+                foreach (var (i, entry) in diff.Inserted)
+                {
+                    working.Insert(i, entry);
+                    Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, entry, i));
+                }
             }
 
             foreach (int i in diff.ChangedNew)

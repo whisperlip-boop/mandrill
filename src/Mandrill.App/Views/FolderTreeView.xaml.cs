@@ -59,7 +59,7 @@ public sealed partial class FolderTreeView : UserControl
         // UIA exposes the template's TreeViewList as the tree, not the TreeView that carries the name (QA s2).
         TreeControl.Loaded += (_, _) =>
         {
-            if (VisualTreeHelper.GetChildrenCount(TreeControl) > 0 && VisualTreeHelper.GetChild(TreeControl, 0) is TreeViewList list)
+            if (ListControl is { } list)
             {
                 AutomationProperties.SetName(list, AutomationProperties.GetName(TreeControl));
             }
@@ -112,6 +112,10 @@ public sealed partial class FolderTreeView : UserControl
 
     /// <summary>Realized node icons (tests).</summary>
     public IReadOnlyCollection<TreeNodeIcon> RealizedIcons => _iconKeys.Keys;
+
+    // The template's flattened list of visible nodes; null before the template is applied.
+    private TreeViewList? ListControl
+        => VisualTreeHelper.GetChildrenCount(TreeControl) > 0 ? VisualTreeHelper.GetChild(TreeControl, 0) as TreeViewList : null;
 
     /// <summary>Binds the view to a pane's tree.</summary>
     /// <param name="vm">Tree view model.</param>
@@ -503,12 +507,24 @@ public sealed partial class FolderTreeView : UserControl
         }
     }
 
-    // Containers of freshly expanded levels exist only after layout: scroll once the dispatcher is idle.
+    // Containers of freshly expanded levels exist only after layout: scroll once the dispatcher is idle. A row outside the
+    // realized range has no container at all until its list scrolls to it (owner: a deep typed path stayed off screen).
     private void BringIntoView(TreeViewNode control)
         => DispatcherQueue?.TryEnqueue(DispatcherQueuePriority.Low, WinUiDispatcher.Guarded(
             () =>
             {
-                if (ReferenceEquals(TreeControl.SelectedNode, control) && TreeControl.ContainerFromNode(control) is UIElement container)
+                if (!ReferenceEquals(TreeControl.SelectedNode, control))
+                {
+                    return;
+                }
+
+                if (TreeControl.ContainerFromNode(control) is null && ListControl is { IsLoaded: true } list)
+                {
+                    list.ScrollIntoView(control); // node mode: the flattened list's items are the TreeViewNodes
+                    list.UpdateLayout();
+                }
+
+                if (TreeControl.ContainerFromNode(control) is UIElement container)
                 {
                     container.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.3 });
                 }

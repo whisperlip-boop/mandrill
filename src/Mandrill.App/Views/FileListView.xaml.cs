@@ -22,6 +22,7 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using Windows.System;
 using IconSize = Mandrill.Core.Shell.IconSize;
@@ -460,6 +461,9 @@ public sealed partial class FileListView : UserControl
 
         list.SelectionMode = ListViewSelectionMode.Extended;
         list.IsItemClickEnabled = false;
+        // No add/delete/reorder animations (Explorer, Files): a new item shifted and faded every row after it, and a rename
+        // faded its row out and back in (owner).
+        list.ItemContainerTransitions = new TransitionCollection();
         AutomationProperties.SetName(list, Localizer.Current["pane.fileList"]); // QA s2: the list had no UIA name
         if (mode == ViewMode.List)
         {
